@@ -1,78 +1,21 @@
-(() => {
-const API=window.BrowserOBS, canvas=document.getElementById("editor-canvas");
-let state=API.loadState(), selected=state.selectedId, history=[], future=[], drag=null;
-const $=id=>document.getElementById(id);
-const uid=()=> "item_"+Math.random().toString(36).slice(2,10);
-const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
-function snapshot(){history.push(JSON.stringify(state));if(history.length>60)history.shift();future=[];}
-function commit(){state.selectedId=selected;API.sendState(state);render();}
-function select(id){selected=id;state.selectedId=id;render();}
-function addText(){snapshot();const item={id:uid(),type:"text",name:"テキスト",text:"テキストを入力",x:180,y:150,w:500,h:100,color:"#ffffff",fontSize:64,opacity:1,visible:true};state.items.push(item);selected=item.id;commit();}
-function render(){
- canvas.innerHTML="";
- if(!state.items.length){const e=document.createElement("div");e.className="empty-hint";e.textContent="素材を追加して配信画面を作成";canvas.append(e);}
- state.items.forEach(item=>{
-  if(!item.visible)return;
-  const el=document.createElement("div");el.className="canvas-item"+(item.id===selected?" selected":"");el.dataset.id=item.id;
-  el.style.left=(item.x/1920*100)+"%";el.style.top=(item.y/1080*100)+"%";el.style.width=(item.w/1920*100)+"%";el.style.height=(item.h/1080*100)+"%";el.style.opacity=item.opacity;
-  if(item.type==="text"){const t=document.createElement("div");t.className="item-text";t.textContent=item.text;t.style.color=item.color;t.style.fontSize=`${item.fontSize/1080*100}cqh`;el.append(t);}
-  if(item.type==="image"){const img=document.createElement("img");img.alt=item.name;img.src=item.objectUrl||"";el.append(img);}
-  if(item.id===selected){const h=document.createElement("span");h.className="handle br";h.dataset.resize="br";el.append(h);}
-  el.addEventListener("pointerdown",startDrag);canvas.append(el);
- });
- canvas.style.containerType="size";
- renderLayers();renderProperties();
-}
-function renderLayers(){
- const list=$("layer-list");list.innerHTML="";
- if(!state.items.length){list.innerHTML='<div class="muted">素材はまだありません</div>';return;}
- [...state.items].reverse().forEach(item=>{
-  const row=document.createElement("div");row.className="layer-row"+(item.id===selected?" active":"");
-  const name=document.createElement("span");name.className="layer-name";name.textContent=item.name;name.onclick=()=>select(item.id);
-  const vis=document.createElement("button");vis.textContent=item.visible?"◉":"○";vis.title="表示切替";vis.onclick=()=>{snapshot();item.visible=!item.visible;commit();};
-  row.append(name,vis);list.append(row);
- });
-}
-function renderProperties(){
- const item=state.items.find(x=>x.id===selected);$("properties").classList.toggle("hidden",!item);$("properties-empty").classList.toggle("hidden",!!item);$("selection-label").textContent=item?item.name:"未選択";
- if(!item)return;
- $("prop-name").value=item.name;$("prop-text").value=item.text||"";$("prop-color").value=item.color||"#ffffff";$("prop-font").value=item.fontSize||64;$("prop-opacity").value=item.opacity;
- $("prop-x").value=Math.round(item.x);$("prop-y").value=Math.round(item.y);$("prop-w").value=Math.round(item.w);$("prop-h").value=Math.round(item.h);$("prop-visible").checked=item.visible;
- ["prop-text","prop-color","prop-font","prop-opacity","prop-x","prop-y","prop-w","prop-h","prop-name"].forEach(id=>$(id).disabled=false);
- $("prop-text").parentElement.style.display=item.type==="text"?"block":"none";
- $("prop-color").parentElement.style.display=item.type==="text"?"block":"none";
- $("prop-font").parentElement.style.display=item.type==="text"?"block":"none";
-}
-function bind(id,field,convert=v=>v){$(id).addEventListener("change",()=>{const item=state.items.find(x=>x.id===selected);if(!item)return;snapshot();item[field]=convert($(id).value);commit();});}
-bind("prop-name","name");bind("prop-text","text");bind("prop-color","color");bind("prop-font","fontSize",Number);bind("prop-opacity","opacity",Number);
-bind("prop-x","x",Number);bind("prop-y","y",Number);bind("prop-w","w",Number);bind("prop-h","h",Number);
-$("prop-visible").onchange=()=>{const item=state.items.find(x=>x.id===selected);if(item){snapshot();item.visible=$("prop-visible").checked;commit();}};
-function startDrag(e){
- const id=e.currentTarget.dataset.id;select(id);const item=state.items.find(x=>x.id===id);const rect=canvas.getBoundingClientRect();const scaleX=1920/rect.width,scaleY=1080/rect.height;
- const resizing=e.target.dataset.resize==="br";snapshot();drag={id,startX:e.clientX,startY:e.clientY,x:item.x,y:item.y,w:item.w,h:item.h,scaleX,scaleY,resizing};canvas.setPointerCapture(e.pointerId);e.preventDefault();
-}
-canvas.addEventListener("pointermove",e=>{if(!drag)return;const item=state.items.find(x=>x.id===drag.id);const dx=(e.clientX-drag.startX)*drag.scaleX,dy=(e.clientY-drag.startY)*drag.scaleY;if(drag.resizing){item.w=clamp(drag.w+dx,20,1920);item.h=clamp(drag.h+dy,20,1080);}else{item.x=clamp(drag.x+dx,-1920,1920);item.y=clamp(drag.y+dy,-1080,1080);}API.sendState(state);render();});
-window.addEventListener("pointerup",()=>{if(drag){drag=null;commit();}});
-$("add-text").onclick=addText;
-$("image-file").onchange=async e=>{const file=e.target.files[0];if(!file)return;const id=uid();try{await API.putAsset(id,file);const url=URL.createObjectURL(file);snapshot();state.items.push({id,type:"image",name:file.name,text:"",assetId:id,objectUrl:url,x:300,y:180,w:640,h:360,opacity:1,visible:true});selected=id;commit();API.sendAsset(id,file);}catch(err){alert("画像を保存できませんでした: "+err.message);}e.target.value="";};
-$("delete-item").onclick=()=>{if(!selected)return;snapshot();state.items=state.items.filter(x=>x.id!==selected);selected=null;commit();};
-$("move-up").onclick=()=>moveLayer(1);$("move-down").onclick=()=>moveLayer(-1);
-function moveLayer(dir){const i=state.items.findIndex(x=>x.id===selected);if(i<0)return;snapshot();const j=clamp(i+dir,0,state.items.length-1);[state.items[i],state.items[j]]=[state.items[j],state.items[i]];commit();}
-$("undo").onclick=()=>{if(!history.length)return;future.push(JSON.stringify(state));state=JSON.parse(history.pop());selected=state.selectedId;commit();};
-$("redo").onclick=()=>{if(!future.length)return;history.push(JSON.stringify(state));state=JSON.parse(future.pop());selected=state.selectedId;commit();};
-$("open-output").onclick=()=>window.open("output.html","browserObsOutput");
-$("save-json").onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="browser-obs-layout.json";a.click();URL.revokeObjectURL(a.href);};
-$("load-json").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const parsed=JSON.parse(await f.text());if(!Array.isArray(parsed.items))throw Error("形式が違います");snapshot();state=parsed;selected=state.selectedId||null;commit();}catch(err){alert("読み込み失敗: "+err.message);}e.target.value="";};
-window.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA"].includes(document.activeElement.tagName))return;if(e.key==="Delete"||e.key==="Backspace")$("delete-item").click();if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){$("undo").click();e.preventDefault();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"){$("redo").click();e.preventDefault();}});
-const status=$("connection");
-if(API.channel){
- API.channel.onmessage=async e=>{
-  if(e.data?.type==="HELLO" || e.data?.type==="OUTPUT_READY"){
-   if(e.data.type==="OUTPUT_READY"){status.textContent="Output接続済み";status.classList.add("connected");}
-   API.channel.postMessage({type:"STATE",state});
-   for(const item of state.items){if(item.assetId){const blob=await API.getAsset(item.assetId).catch(()=>null);if(blob)API.sendAsset(item.assetId,blob);}}
-  }
- };
-}else status.textContent="BroadcastChannel非対応";
-render();
+(()=>{
+const API=window.BrowserOBS,canvas=document.getElementById("editor-canvas"),$=id=>document.getElementById(id),uid=()=>"item_"+Math.random().toString(36).slice(2,10),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));let state=API.loadState(),selected=state.selectedId,history=[],future=[],drag=null,screenStream=null,pc=null,screenItemId=null;
+function snapshot(){history.push(JSON.stringify(state));if(history.length>60)history.shift();future=[]}function commit(){state.selectedId=selected;API.sendState(state);render()}function select(id){selected=id;state.selectedId=id;render()}
+function addItem(item){snapshot();state.items.push(item);selected=item.id;commit()}
+function addText(){addItem({id:uid(),type:"text",name:"テキスト",text:"テキストを入力",x:180,y:150,w:500,h:100,color:"#ffffff",fontSize:64,opacity:1,visible:true})}
+function addShape(shape){const names={roundRect:"角丸四角形",rect:"四角形",ellipse:"円・楕円",line:"線"};addItem({id:uid(),type:"shape",shape,name:names[shape],x:260,y:200,w:420,h:240,fill:shape==="line"?"#ffffff":"#2563eb",stroke:"#ffffff",strokeWidth:0,radius:28,opacity:1,visible:true})}
+function styleShape(el,item){el.className="shape-preview";el.style.background=item.shape==="line"?"transparent":(item.fill||"#2563eb");el.style.border=item.strokeWidth?`${item.strokeWidth}px solid ${item.stroke||"#ffffff"}`:"none";el.style.borderRadius=item.shape==="ellipse"?"50%":item.shape==="roundRect"?`${item.radius??28}px`:"0";if(item.shape==="line"){el.style.border="0";el.style.background=`linear-gradient(${item.stroke||item.fill||"#fff"},${item.stroke||item.fill||"#fff"}) center / 100% ${Math.max(1,item.strokeWidth||5)}px no-repeat`;}}
+function render(){canvas.innerHTML="";if(!state.items.length){const e=document.createElement("div");e.className="empty-hint";e.textContent="素材を追加して配信画面を作成";canvas.append(e)}state.items.forEach(item=>{if(!item.visible)return;const el=document.createElement("div");el.className="canvas-item"+(item.id===selected?" selected":"");el.dataset.id=item.id;Object.assign(el.style,{left:item.x/1920*100+"%",top:item.y/1080*100+"%",width:item.w/1920*100+"%",height:item.h/1080*100+"%",opacity:item.opacity??1});if(item.type==="text"){const t=document.createElement("div");t.className="item-text";t.textContent=item.text;t.style.color=item.color;t.style.fontSize=item.fontSize/1080*100+"cqh";el.append(t)}if(item.type==="image"){const img=document.createElement("img");img.alt=item.name;img.src=item.objectUrl||"";el.append(img)}if(item.type==="shape"){const s=document.createElement("div");styleShape(s,item);el.append(s)}if(item.type==="screen"){const v=document.createElement("div");v.className="screen-placeholder";v.textContent="画面共有";v.style.cssText="width:100%;height:100%;display:grid;place-items:center;background:#101827;color:#9ca3af;font-size:18px";el.append(v)}if(item.id===selected){const h=document.createElement("span");h.className="handle br";h.dataset.resize="br";el.append(h)}el.addEventListener("pointerdown",startDrag);canvas.append(el)});canvas.style.containerType="size";renderLayers();renderProperties()}
+function renderLayers(){const list=$("layer-list");list.innerHTML="";if(!state.items.length){list.innerHTML='<div class="muted">素材はまだありません</div>';return}[...state.items].reverse().forEach(item=>{const row=document.createElement("div");row.className="layer-row"+(item.id===selected?" active":"");const name=document.createElement("span");name.className="layer-name";name.textContent=item.name;name.onclick=()=>select(item.id);const vis=document.createElement("button");vis.textContent=item.visible?"◉":"○";vis.title="表示切替";vis.onclick=()=>{snapshot();item.visible=!item.visible;commit()};row.append(name,vis);list.append(row)})}
+function show(id,on){$(id).classList.toggle("hidden",!on)}function renderProperties(){const item=state.items.find(x=>x.id===selected);show("properties",!!item);show("properties-empty",!item);$("selection-label").textContent=item?item.name:"未選択";if(!item)return;$("prop-name").value=item.name;$("prop-text").value=item.text||"";$("prop-color").value=item.color||"#ffffff";$("prop-font").value=item.fontSize||64;$("prop-fill").value=item.fill||"#2563eb";$("prop-stroke").value=item.stroke||"#ffffff";$("prop-stroke-width").value=item.strokeWidth??0;$("prop-radius").value=item.radius??28;$("prop-opacity").value=item.opacity??1;$("prop-x").value=Math.round(item.x);$("prop-y").value=Math.round(item.y);$("prop-w").value=Math.round(item.w);$("prop-h").value=Math.round(item.h);$("prop-visible").checked=item.visible;show("text-row",item.type==="text");show("text-color-row",item.type==="text");show("font-row",item.type==="text");const shape=item.type==="shape";["fill-row","stroke-row","stroke-width-row"].forEach(id=>show(id,shape));show("radius-row",shape&&item.shape==="roundRect")}
+function bind(id,field,convert=v=>v){$(id).addEventListener("change",()=>{const item=state.items.find(x=>x.id===selected);if(!item)return;snapshot();item[field]=convert($(id).value);commit()})}bind("prop-name","name");bind("prop-text","text");bind("prop-color","color");bind("prop-font","fontSize",Number);bind("prop-fill","fill");bind("prop-stroke","stroke");bind("prop-stroke-width","strokeWidth",Number);bind("prop-radius","radius",Number);bind("prop-opacity","opacity",Number);bind("prop-x","x",Number);bind("prop-y","y",Number);bind("prop-w","w",Number);bind("prop-h","h",Number);$("prop-visible").onchange=()=>{const i=state.items.find(x=>x.id===selected);if(i){snapshot();i.visible=$("prop-visible").checked;commit()}};
+function startDrag(e){const id=e.currentTarget.dataset.id;select(id);const item=state.items.find(x=>x.id===id),r=canvas.getBoundingClientRect();snapshot();drag={id,startX:e.clientX,startY:e.clientY,x:item.x,y:item.y,w:item.w,h:item.h,scaleX:1920/r.width,scaleY:1080/r.height,resizing:e.target.dataset.resize==="br"};canvas.setPointerCapture(e.pointerId);e.preventDefault()}
+canvas.addEventListener("pointermove",e=>{if(!drag)return;const i=state.items.find(x=>x.id===drag.id);if(!i)return;const dx=(e.clientX-drag.startX)*drag.scaleX,dy=(e.clientY-drag.startY)*drag.scaleY;if(drag.resizing){i.w=clamp(drag.w+dx,20,1920);i.h=clamp(drag.h+dy,20,1080)}else{i.x=clamp(drag.x+dx,-1920,1920);i.y=clamp(drag.y+dy,-1080,1080)}API.sendState(state);render()});window.addEventListener("pointerup",()=>{if(drag){drag=null;commit()}});
+$("add-text").onclick=addText;document.querySelectorAll("[data-shape]").forEach(b=>b.onclick=()=>addShape(b.dataset.shape));$("image-file").onchange=async e=>{const f=e.target.files[0];if(!f)return;const id=uid();try{await API.putAsset(id,f);const objectUrl=URL.createObjectURL(f);addItem({id,type:"image",name:f.name,assetId:id,objectUrl,x:300,y:180,w:640,h:360,opacity:1,visible:true});API.sendAsset(id,f)}catch(err){alert("画像を保存できませんでした: "+err.message)}e.target.value=""};
+async function startScreen(){if(!navigator.mediaDevices?.getDisplayMedia){alert("このブラウザでは画面共有を利用できません。");return}try{screenStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:30},audio:false});screenItemId=uid();const item={id:screenItemId,type:"screen",name:"画面共有",x:120,y:80,w:1680,h:945,opacity:1,visible:true};addItem(item);$("start-screen").disabled=true;$("stop-screen").disabled=false;screenStream.getVideoTracks()[0].addEventListener("ended",stopScreen);await connectScreen();}catch(err){if(err.name!=="NotAllowedError")alert("画面共有を開始できませんでした: "+err.message);stopScreen(false)}}
+async function connectScreen(){if(!API.channel||!screenStream)return;pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});screenStream.getTracks().forEach(t=>pc.addTrack(t,screenStream));pc.onicecandidate=e=>{if(e.candidate)API.channel.postMessage({type:"RTC_CANDIDATE",candidate:e.candidate,from:"control",itemId:screenItemId})};const offer=await pc.createOffer();await pc.setLocalDescription(offer);API.channel.postMessage({type:"RTC_OFFER",description:pc.localDescription,itemId:screenItemId})}
+async function stopScreen(remove=true){if(pc){pc.close();pc=null}if(screenStream){screenStream.getTracks().forEach(t=>t.stop());screenStream=null}if(remove&&screenItemId){snapshot();state.items=state.items.filter(i=>i.id!==screenItemId);if(selected===screenItemId)selected=null;commit()}screenItemId=null;$("start-screen").disabled=false;$("stop-screen").disabled=true}
+$("start-screen").onclick=startScreen;$("stop-screen").onclick=()=>stopScreen();$("delete-item").onclick=()=>{if(!selected)return;const i=state.items.find(x=>x.id===selected);if(i?.type==="screen")stopScreen();else{snapshot();state.items=state.items.filter(x=>x.id!==selected);selected=null;commit()}};$("move-up").onclick=()=>moveLayer(1);$("move-down").onclick=()=>moveLayer(-1);function moveLayer(d){const i=state.items.findIndex(x=>x.id===selected);if(i<0)return;snapshot();const j=clamp(i+d,0,state.items.length-1);[state.items[i],state.items[j]]=[state.items[j],state.items[i]];commit()}
+$("undo").onclick=()=>{if(!history.length)return;future.push(JSON.stringify(state));state=JSON.parse(history.pop());selected=state.selectedId;commit()};$("redo").onclick=()=>{if(!future.length)return;history.push(JSON.stringify(state));state=JSON.parse(future.pop());selected=state.selectedId;commit()};$("open-output").onclick=()=>window.open("output.html","browserObsOutput");$("save-json").onclick=()=>{const b=new Blob([JSON.stringify(state,null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="browser-obs-layout.json";a.click();URL.revokeObjectURL(a.href)};$("load-json").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const p=JSON.parse(await f.text());if(!Array.isArray(p.items))throw Error("形式が違います");snapshot();state=p;selected=state.selectedId||null;commit()}catch(err){alert("読み込み失敗: "+err.message)}e.target.value=""};window.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA"].includes(document.activeElement.tagName))return;if(e.key==="Delete"||e.key==="Backspace")$("delete-item").click();if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){$("undo").click();e.preventDefault()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"){$("redo").click();e.preventDefault()}});
+const status=$("connection");if(API.channel){API.channel.onmessage=async e=>{const d=e.data;if(d?.type==="OUTPUT_READY"){status.textContent="Output接続済み";status.classList.add("connected");API.channel.postMessage({type:"STATE",state});for(const i of state.items){if(i.assetId){const b=await API.getAsset(i.assetId).catch(()=>null);if(b)API.sendAsset(i.assetId,b)}}}if(d?.type==="RTC_ANSWER"&&pc){await pc.setRemoteDescription(d.description).catch(console.error)}if(d?.type==="RTC_CANDIDATE"&&d.from==="output"&&pc){await pc.addIceCandidate(d.candidate).catch(()=>{})}}}else status.textContent="BroadcastChannel非対応";render();
 })();
